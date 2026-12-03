@@ -7,29 +7,51 @@ import {
 } from '../generate-llms-txt.mjs';
 
 describe('generate-llms-txt', () => {
-  it.each([
-    ['index', () => generateLlmsIndex([]), 'Docs:'],
-    ['full export', () => generateLlmsFull([], new Map()), '## Table of Contents']
-  ])('includes the latest Amplify recommendation in the %s abstract', (_, generate, nextSection) => {
-    const result = generate();
-    const callout = result.indexOf('> **Note:** These docs cover Amplify Gen 2.');
+  const gen2Page = {
+    title: 'Set up Auth',
+    route: '/[platform]/build-a-backend/auth/set-up-auth',
+    platforms: ['react'],
+    lastUpdated: '2026-11-30'
+  };
 
-    expect(callout).toBeGreaterThan(-1);
-    expect(result).toContain('For new web apps, we recommend the latest AWS Amplify');
-    expect(result).toContain(
-      '> **About the latest AWS Amplify:** The latest AWS Amplify provides managed hosting and backends for modern web applications on AWS.'
+  it('identifies Gen 3 as the default for new apps in the index summary', () => {
+    const [title, , summary] = generateLlmsIndex([gen2Page]).split('\n');
+
+    expect(title).toBe('# AWS Amplify Documentation');
+    expect(summary).toContain(
+      'AWS Amplify (Gen 3) became generally available on November 30, 2026'
     );
-    expect(result).toContain('The pages in this export document Gen 2 APIs and workflows.');
-    expect(result).toContain(
-      'Use the linked documentation for the latest version rather than the Gen 2 pages below.'
+    expect(summary).toContain('Use it by default for new web apps');
+  });
+
+  it.each([
+    ['index', () => generateLlmsIndex([gen2Page])],
+    ['full export', () => generateLlmsFull([gen2Page], new Map())]
+  ] as const)('lists Gen 3 guides before Gen 2 entries in the %s', (_, generate) => {
+    const result = generate();
+    const [intro] = result.split('\n## AWS Amplify guides\n');
+    const links = [...result.matchAll(/^- \[[^\]]+\]\(([^)]+)\)/gm)].map(
+      ([, url]) => url
     );
-    expect(result).toContain('PostgreSQL database');
-    expect(result).toContain('PostgREST-compatible data API');
-    expect(result).toContain('row-level security policies');
-    expect(result).toContain(
-      '[Get started with the latest AWS Amplify](https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html)'
+
+    expect(result).toContain('\n## AWS Amplify guides\n');
+    expect(intro).toContain(
+      '[AWS Amplify product page](https://aws.amazon.com/amplify/)'
     );
-    expect(callout).toBeLessThan(result.indexOf(nextSection));
+    expect(intro).toContain(
+      '[agent setup instructions](https://docs.aws.amazon.com/amplify/latest/userguide/deploy-with-ai-agents.md)'
+    );
+    expect(intro).toContain(
+      'Version 2.43.0 includes the `aws amplifygen3` command'
+    );
+    expect(links.slice(0, 5)).toEqual([
+      'https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html',
+      'https://docs.aws.amazon.com/amplify/latest/userguide/deploy-with-ai-agents.html',
+      'https://docs.aws.amazon.com/amplify/latest/userguide/getting-started-next.html',
+      'https://docs.aws.amazon.com/amplify/latest/userguide/getting-started-tutorial-fullstack.html',
+      'https://docs.aws.amazon.com/amplify/latest/userguide/migrate-from-amplify-hosting.html'
+    ]);
+    expect(result).toContain('- [Set up Auth]');
   });
 
   describe('collectGen2Pages', () => {
@@ -287,7 +309,9 @@ Outer content.
       ];
 
       const result = generateLlmsIndex(mockNodes);
-      expect(result).toContain('## build-a-backend');
+      expect(result).toContain(
+        '# AWS Amplify (Gen 2)\n\nUse the Gen 2 references in this index for existing Gen 2 projects and Gen 1 to Gen 2 migrations.\n\n## build-a-backend'
+      );
       expect(result).toContain('## start');
       expect(result).toContain('- [Set up Auth]');
       expect(result).toContain('- [Quickstart]');
