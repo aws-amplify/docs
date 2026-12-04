@@ -11,11 +11,12 @@ const GEN3_GUIDANCE =
 const GEN3_CAPABILITIES = [
   '- **Managed hosting.** Deploy from the CLI or Git. Amplify detects your framework, builds your app, and serves it on a global CDN. Supported frameworks include Next.js, Nuxt, Astro, and SvelteKit.',
   '- **Optional backend.** Add serverless PostgreSQL, user sign-in powered by Better Auth, and a PostgREST-compatible Data API. Store your database schema changes as SQL migrations in your repository.',
-  '- **Preview and production releases.** Preview changes before production, deploy frontend and backend changes together, roll out gradually, and roll back in one step.',
+  `- **Local development.** Use \`aws amplifygen3 local run\` with Docker or Finch to run your app and its backend on your machine without AWS credentials. See [Develop locally](${GEN3_DOCS_URL}/backend-local.md).`,
+  '- **Preview and production environments.** Preview changes before production, deploy frontend and backend changes together, roll out gradually, and roll back your frontend in one step.',
   '',
-  'Explore features and plans on the [AWS Amplify product page](https://aws.amazon.com/amplify/).'
+  `Explore [pricing and plans](${GEN3_DOCS_URL}/pricing.md).`
 ];
-const GEN3_AGENT_GUIDANCE = `To get started with an AI coding agent, follow the [agent setup instructions](${GEN3_DOCS_URL}/deploy-with-ai-agents.md). Install or update to the latest AWS CLI v2. Version 2.43.0 includes the \`aws amplifygen3\` command. The Amplify skill helps your agent use the CLI, and TypeScript types generated from your database schema help it catch schema mismatches before deployment.`;
+const GEN3_AGENT_GUIDANCE = `To get started with an AI coding agent, follow the [agent setup instructions](${GEN3_DOCS_URL}/deploy-with-ai-agents.md). The \`aws amplifygen3\` command requires AWS CLI version 2.43.0 or later. The Amplify skill helps your agent use the CLI, and TypeScript types generated from your database schema help it catch schema mismatches before deployment.`;
 const GEN3_GUIDES = [
   '## AWS Amplify guides',
   '',
@@ -23,7 +24,10 @@ const GEN3_GUIDES = [
   `- [Deploy with AI coding agents](${GEN3_DOCS_URL}/deploy-with-ai-agents.html)`,
   `- [Deploy a Next.js app](${GEN3_DOCS_URL}/getting-started-next.html)`,
   `- [Create a full-stack app](${GEN3_DOCS_URL}/getting-started-tutorial-fullstack.html)`,
-  `- [Migrate from Amplify Hosting](${GEN3_DOCS_URL}/migrate-from-amplify-hosting.html)`
+  `- [Migrate from Amplify Hosting](${GEN3_DOCS_URL}/migrate-from-amplify-hosting.html)`,
+  `- [Core concepts](${GEN3_DOCS_URL}/getting-started-core-concepts.md)`,
+  `- [AWS Amplify (Amplify Gen 3) and Amplify Hosting compared](${GEN3_DOCS_URL}/amplify-gen3-vs-amplify-hosting.md)`,
+  `- [Frameworks](${GEN3_DOCS_URL}/frameworks.md)`
 ];
 
 /**

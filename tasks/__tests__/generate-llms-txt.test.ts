@@ -36,20 +36,29 @@ describe('generate-llms-txt', () => {
 
     expect(result).toContain('\n## AWS Amplify guides\n');
     expect(intro).toContain(
-      '[AWS Amplify product page](https://aws.amazon.com/amplify/)'
+      '[pricing and plans](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.md)'
     );
+    expect(intro).toContain('`aws amplifygen3 local run` with Docker or Finch');
+    expect(intro).toContain(
+      '[Develop locally](https://docs.aws.amazon.com/amplify/latest/userguide/backend-local.md)'
+    );
+    expect(intro).toContain('**Preview and production environments.**');
+    expect(intro).toContain('roll back your frontend in one step');
     expect(intro).toContain(
       '[agent setup instructions](https://docs.aws.amazon.com/amplify/latest/userguide/deploy-with-ai-agents.md)'
     );
     expect(intro).toContain(
-      'Version 2.43.0 includes the `aws amplifygen3` command'
+      'The `aws amplifygen3` command requires AWS CLI version 2.43.0 or later'
     );
-    expect(links.slice(0, 5)).toEqual([
+    expect(links.slice(0, 8)).toEqual([
       'https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html',
       'https://docs.aws.amazon.com/amplify/latest/userguide/deploy-with-ai-agents.html',
       'https://docs.aws.amazon.com/amplify/latest/userguide/getting-started-next.html',
       'https://docs.aws.amazon.com/amplify/latest/userguide/getting-started-tutorial-fullstack.html',
-      'https://docs.aws.amazon.com/amplify/latest/userguide/migrate-from-amplify-hosting.html'
+      'https://docs.aws.amazon.com/amplify/latest/userguide/migrate-from-amplify-hosting.html',
+      'https://docs.aws.amazon.com/amplify/latest/userguide/getting-started-core-concepts.md',
+      'https://docs.aws.amazon.com/amplify/latest/userguide/amplify-gen3-vs-amplify-hosting.md',
+      'https://docs.aws.amazon.com/amplify/latest/userguide/frameworks.md'
     ]);
     expect(result).toContain('- [Set up Auth]');
   });
