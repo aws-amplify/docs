@@ -55,11 +55,11 @@ When you run `amplify mock api` the codegen process will run and create any requ
 
 If you do not wish to test your app locally, you can still use the [local GraphQL console](#graphql-local-console) as well as [edit, debug, and test your VTL resolvers](#graphql-resolver-debugging) locally against the mock endpoint.
 
-When adding a schema use an API Key at first to ensure everything works, though you can authenticate against a Cognito User Pool and the local testing server will honor the JWT tokens. You can also mock the JWT tokens in the local console (outlined below), however in that case you will need to do an `amplify push` first to create the User Pool.
+When adding a schema use an API Key at first to ensure everything works, though you can authenticate against a Cognito User Pool and the local testing server will use the claims in the JWT tokens. Authorization is simplified in local testing; review [API mock limitations](#api-mock-limitations) before relying on local results for your authorization rules. You can also mock the JWT tokens in the local console (outlined below), however in that case you will need to do an `amplify push` first to create the User Pool.
 
 When defining a schema you can use directives from the GraphQL Transformer in local testing as well as local code generation from the schema for types. The following directives are currently supported in local testing:
 
-- [@auth](/gen1/[platform]/build-a-backend/graphqlapi/customize-authorization-rules/)
+- [@auth](/gen1/[platform]/build-a-backend/graphqlapi/customize-authorization-rules/) (with the differences listed in [API mock limitations](#api-mock-limitations))
 - [@primaryKey, @index](/gen1/[platform]/build-a-backend/graphqlapi/data-modeling/)
 - [@hasOne, @hasMany, @belongsTo, @manyToMany](/gen1/[platform]/build-a-backend/graphqlapi/data-modeling/)
 - [@function](/gen1/[platform]/build-a-backend/graphqlapi/custom-business-logic/#lambda-function-resolver)
@@ -90,7 +90,15 @@ We create the following artifacts when you mock the API with searchable models:
   systems will continue to receive empty list output for search GraphQL queries.
 </Callout>
 
-> **Note**: IAM authorization rules in Mock get are treated as Auth role if the request is signed with AccessKey `ASIAVJKIAM-AuthRole`. Otherwise the request is treated as made by an unAuth user.
+### API mock limitations
+
+`amplify mock api` runs a local approximation of AWS AppSync. Authorization is simplified, so a request that is allowed locally can be denied after you deploy, and the other way around. The main differences are:
+
+- **JWTs are read but not validated.** For Amazon Cognito User Pools and OpenID Connect, the mock server reads the token's claims (such as `sub`, `cognito:username` and `cognito:groups`) and applies your `@auth` rules to them. It does not check the token's signature or expiration time.
+- **Lambda authorization is not supported.** The mock server has no Lambda authorization mode, so requests that send a Lambda authorizer token are rejected and `@auth` rules that use `allow: custom` can't be tested locally.
+- **IAM requests are not validated.** The request signature is not checked. A request signed with the access key `ASIAVJKIAM-AuthRole` is treated as the authenticated (Auth) role, and any other signed request is treated as the unauthenticated (UnAuth) role. Other IAM roles are not modeled.
+
+Use the mock server to iterate quickly on your schema and resolvers, and test your authorization rules against a deployed environment, for example a development environment created with `amplify env add` and `amplify push`, before you release.
 
 ## Storage mocking setup
 
