@@ -5,7 +5,7 @@ export const LatestAmplifyBanner = () => {
     <div className="latest-amplify-banner">
       <span className="latest-amplify-banner__badge">New</span>
       <span className="latest-amplify-banner__text">
-        As of December 2026, a new version of Amplify is available. For new
+        As of December 2026, a new version of AWS Amplify is available. For new
         applications, use Amplify Gen 3 for one-command deploys in under a
         minute, built-in support for 15+ frameworks, and a single command to
         initialize a backend with managed PostgreSQL and auth powered by Better
