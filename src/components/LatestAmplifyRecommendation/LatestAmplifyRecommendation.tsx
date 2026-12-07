@@ -8,13 +8,9 @@ export const LatestAmplifyRecommendation = ({
 }) => {
   return (
     <Text>
-      These docs cover Amplify {generation}. For new web apps, we recommend the
-      latest AWS Amplify, with a simplified CLI and native integrations for
-      databases, storage, and AI models.{' '}
-      <a href={LATEST_AMPLIFY_DOCS_URL}>
-        Get started with the latest AWS Amplify
-      </a>
-      .
+      These docs cover Amplify {generation}. For new web apps, we recommend
+      Amplify Gen 3 for managed hosting, database, and auth.{' '}
+      <a href={LATEST_AMPLIFY_DOCS_URL}>Get started with Amplify Gen 3</a>.
     </Text>
   );
 };

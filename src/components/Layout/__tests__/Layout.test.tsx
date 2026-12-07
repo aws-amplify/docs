@@ -60,14 +60,14 @@ describe('Layout', () => {
       render(layoutComponent);
 
       expect(
-        screen.getByRole('link', { name: 'Explore the documentation' })
+        screen.getByRole('link', { name: 'Learn more about the new Amplify' })
       ).toHaveAttribute(
         'href',
         'https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html'
       );
       expect(
         screen.getByRole('link', {
-          name: 'Get started with the latest AWS Amplify'
+          name: 'Get started with Amplify Gen 3'
         })
       ).toHaveAttribute(
         'href',
