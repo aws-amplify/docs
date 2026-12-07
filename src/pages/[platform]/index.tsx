@@ -8,6 +8,7 @@ import { FeatureList, FeatureItem } from '@/components/FeatureLists';
 import { getCustomStaticPath } from '@/utils/getCustomStaticPath';
 import { useCurrentPlatform } from '@/utils/useCurrentPlatform';
 import { InternalLinkButton } from '@/components/InternalLinkButton';
+import { LatestAmplifyRecommendation } from '@/components/LatestAmplifyRecommendation';
 
 import {
   GetStartedPopover,
@@ -61,6 +62,7 @@ const Gen2Overview = () => {
   const isFlutter = currentPlatform == 'flutter';
   const isReactNative = currentPlatform == 'react-native';
   const isNextJs = currentPlatform == 'nextjs';
+  const isWebPlatform = !isMobilePlatform && !isReactNative;
 
   return (
     <Flex className="home-content">
@@ -68,6 +70,12 @@ const Gen2Overview = () => {
         <Heading level={1} className="home-intro__heading">
           Amplify Documentation for {PLATFORM_DISPLAY_NAMES[currentPlatform]}
         </Heading>
+        {isWebPlatform && (
+          <LatestAmplifyRecommendation
+            generation="Gen 2"
+            className="home-intro__recommendation"
+          />
+        )}
         {isFlutter ? (
           <Text className="home-intro__text">
             AWS Amplify is everything Flutter developers need to develop
