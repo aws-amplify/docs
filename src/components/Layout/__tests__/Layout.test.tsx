@@ -60,14 +60,14 @@ describe('Layout', () => {
       render(layoutComponent);
 
       expect(
-        screen.getByRole('link', { name: 'Explore the documentation' })
+        screen.getByRole('link', { name: 'Learn more about the new Amplify' })
       ).toHaveAttribute(
         'href',
         'https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html'
       );
       expect(
         screen.getByRole('link', {
-          name: 'Get started with the latest AWS Amplify'
+          name: 'Get started with Amplify Gen 3'
         })
       ).toHaveAttribute(
         'href',
@@ -163,13 +163,16 @@ describe('Layout', () => {
       ['/contribute/', '/contribute', true],
       ['/contribute/getting-started/', '/contribute/getting-started', false],
       ['/reference/maintenance-policy/', '/reference/maintenance-policy', false]
-    ])('is not rendered on %s', (asPath, pathname, useCustomTitle) => {
-      renderPage(asPath, pathname, useCustomTitle);
+    ])(
+      'is not rendered by Layout on %s',
+      (asPath, pathname, useCustomTitle) => {
+        renderPage(asPath, pathname, useCustomTitle);
 
-      expect(
-        screen.queryByText(/These docs cover Amplify/)
-      ).not.toBeInTheDocument();
-    });
+        expect(
+          screen.queryByText(/These docs cover Amplify/)
+        ).not.toBeInTheDocument();
+      }
+    );
   });
 
   it('should show Layout with system color mode', async () => {

@@ -5,13 +5,14 @@ export const LatestAmplifyBanner = () => {
     <div className="latest-amplify-banner">
       <span className="latest-amplify-banner__badge">New</span>
       <span className="latest-amplify-banner__text">
-        Deploy web apps with Git or your AI coding agent using the latest AWS
-        Amplify. Add managed databases and authentication as you grow.{' '}
+        For new web apps, use AWS Amplify Gen 3 for one-command deploys in under
+        a minute, built-in support for 15+ frameworks, and managed PostgreSQL
+        and auth.{' '}
         <a
           href={LATEST_AMPLIFY_DOCS_URL}
           className="latest-amplify-banner__link"
         >
-          Explore the documentation
+          Learn more about the new Amplify
         </a>
         .
       </span>

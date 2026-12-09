@@ -16,6 +16,7 @@ import {
 } from '@/data/index-page-data';
 import { InternalLinkButton } from '@/components/InternalLinkButton';
 import { IconChevron } from '@/components/Icons';
+import { LatestAmplifyRecommendation } from '@/components/LatestAmplifyRecommendation';
 
 const meta = {
   title: 'Amplify Documentation',
@@ -43,6 +44,10 @@ export default function Page() {
         <Heading level={1} className="home-intro__heading">
           Amplify Documentation
         </Heading>
+        <LatestAmplifyRecommendation
+          generation="Gen 2"
+          className="home-intro__recommendation"
+        />
         <Text className="home-intro__text">
           AWS Amplify is everything you need to build web and mobile apps. Easy
           to start, easy to scale.
