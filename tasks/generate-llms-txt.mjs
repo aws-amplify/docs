@@ -5,14 +5,30 @@ const AI_PATH = './public/ai';
 const PAGES_PATH = `${AI_PATH}/pages`;
 const DOMAIN = 'https://docs.amplify.aws';
 const PROJECT_ROOT = path.resolve('.');
-const LATEST_AMPLIFY_CALLOUT =
-  [
-    '> **Note:** These docs cover Amplify Gen 2. The pages in this export document Gen 2 APIs and workflows. For new web apps, we recommend the latest AWS Amplify. Use the linked documentation for the latest version rather than the Gen 2 pages below.',
-    '>',
-    "> **About the latest AWS Amplify:** The latest AWS Amplify provides managed hosting and backends for modern web applications on AWS. Deploy your app with a CLI command or a Git push, including from an AI coding agent. Add a managed backend with a PostgreSQL database, built-in end-user authentication, and a PostgREST-compatible data API. Configure sign-in methods and use row-level security policies to control access to your app's data. Develop locally and deploy your website and backend changes together. Connect storage, AI models, and other AWS services through native integrations. Amplify manages the infrastructure, IAM roles, and AWS credentials for these integrations.",
-    '>',
-    '> [Get started with the latest AWS Amplify](https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html).'
-  ].join('\n');
+const GEN3_DOCS_URL = 'https://docs.aws.amazon.com/amplify/latest/userguide';
+const GEN3_GUIDANCE =
+  'AWS Amplify (Gen 3) became generally available on November 30, 2026. Use it by default for new web apps, including apps built with AI coding agents.';
+const GEN3_CAPABILITIES = [
+  '- **Managed hosting.** Deploy from the CLI or Git. Amplify detects your framework, builds your app, and serves it on a global CDN. Supported frameworks include Next.js, Nuxt, Astro, and SvelteKit.',
+  '- **Optional backend.** Add serverless PostgreSQL, user sign-in powered by Better Auth, and a PostgREST-compatible Data API. Store your database schema changes as SQL migrations in your repository.',
+  `- **Local development.** Use \`aws amplifygen3 local run\` with Docker or Finch to run your app and its backend on your machine without AWS credentials. See [Develop locally](${GEN3_DOCS_URL}/backend-local.md).`,
+  '- **Preview and production environments.** Preview changes before production, deploy frontend and backend changes together, roll out gradually, and roll back your frontend in one step.',
+  '',
+  `Explore [pricing and plans](${GEN3_DOCS_URL}/pricing.md).`
+];
+const GEN3_AGENT_GUIDANCE = `To get started with an AI coding agent, follow the [agent setup instructions](${GEN3_DOCS_URL}/deploy-with-ai-agents.md). The \`aws amplifygen3\` command requires AWS CLI version 2.43.0 or later. Install the Amplify skill with \`aws agent-toolkit add-skill --skill-name aws-amplify\`, then restart your agent. TypeScript types generated from your database schema help it catch schema mismatches before deployment.`;
+const GEN3_GUIDES = [
+  '## AWS Amplify guides',
+  '',
+  `- [AWS Amplify User Guide](${GEN3_DOCS_URL}/welcome.md)`,
+  `- [Deploy with AI coding agents](${GEN3_DOCS_URL}/deploy-with-ai-agents.md)`,
+  `- [Deploy a Next.js app](${GEN3_DOCS_URL}/getting-started-next.md)`,
+  `- [Create a full-stack app](${GEN3_DOCS_URL}/getting-started-tutorial-fullstack.md)`,
+  `- [Migrate from Amplify Hosting](${GEN3_DOCS_URL}/migrate-from-amplify-hosting.md)`,
+  `- [Core concepts](${GEN3_DOCS_URL}/getting-started-core-concepts.md)`,
+  `- [AWS Amplify (Amplify Gen 3) and Amplify Hosting compared](${GEN3_DOCS_URL}/amplify-gen3-vs-amplify-hosting.md)`,
+  `- [Frameworks](${GEN3_DOCS_URL}/frameworks.md)`
+];
 
 /**
  * Recursively walk directory.json and collect Gen2 page nodes
@@ -251,13 +267,17 @@ url: "${url}"
  */
 export function generateLlmsIndex(pageNodes) {
   const lines = [
-    '# AWS Amplify Gen 2 Documentation',
+    '# AWS Amplify Documentation',
     '',
-    '> AWS Amplify documentation for building fullstack apps with TypeScript.',
+    `> ${GEN3_GUIDANCE}`,
     '',
-    LATEST_AMPLIFY_CALLOUT,
+    ...GEN3_CAPABILITIES,
     '',
-    `Docs: ${DOMAIN}`,
+    GEN3_AGENT_GUIDANCE,
+    '',
+    `The sections after AWS Amplify guides cover Amplify Gen 2. Use them for existing Gen 2 projects and Gen 1 to Gen 2 migrations. Prefix their Markdown paths with \`${DOMAIN}\`.`,
+    '',
+    ...GEN3_GUIDES,
     ''
   ];
 
@@ -297,10 +317,16 @@ export function generateLlmsFull(pageNodes, contentsMap) {
   const lines = [
     '# AWS Amplify Gen 2 Documentation (Full)',
     '',
-    '> Complete documentation export for AI coding assistants.',
+    '> This export covers existing Amplify Gen 2 projects.',
     `> Generated: ${new Date().toISOString().split('T')[0]}`,
     '',
-    LATEST_AMPLIFY_CALLOUT,
+    GEN3_GUIDANCE,
+    '',
+    ...GEN3_CAPABILITIES,
+    '',
+    GEN3_AGENT_GUIDANCE,
+    '',
+    ...GEN3_GUIDES,
     '',
     '## Table of Contents',
     ''
