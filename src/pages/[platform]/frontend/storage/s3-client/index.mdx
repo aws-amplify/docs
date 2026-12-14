@@ -1,0 +1,607 @@
+import { getCustomStaticPath } from '@/utils/getCustomStaticPath';
+
+export const meta = {
+  title: 'Amazon S3 client',
+  description: 'A standalone Swift client for Amazon S3 uploads, downloads and object operations, with transfers that pause, resume and persist across app launches.',
+  platforms: ['swift']
+};
+
+export const getStaticPaths = async () => {
+  return getCustomStaticPath(meta.platforms);
+};
+
+export function getStaticProps(context) {
+  return {
+    props: {
+      platform: context.params.platform,
+      meta
+    }
+  };
+}
+
+`AmplifyS3Client` is a standalone client for [Amazon Simple Storage Service (Amazon S3)](https://aws.amazon.com/s3/). It needs no `Amplify.configure()` and no Storage plugin. It provides:
+
+- Uploads of files and in-memory data, with one PUT or as a multipart upload
+- Downloads to a file or into memory, of a whole object or a byte range
+- Progress, pause, resume and cancel for every transfer
+- Uploads and file downloads that persist across app launches, and run in a background `URLSession` on iOS, tvOS and watchOS
+- Presigned URLs, object properties, lists, removal and server-side copies
+
+<Callout warning>
+
+This is an experimental API, released as a beta for feedback. Any release may change or remove it, and it is not meant for production code.
+
+You must opt in by importing the module with the `AmplifyExperimental` SPI: `@_spi(AmplifyExperimental) import AmplifyS3Client`.
+
+</Callout>
+
+<Callout info>
+
+This is a standalone client, separate from the Amplify Storage category (`Amplify.Storage`). The two share no transfers and no background session.
+
+</Callout>
+
+<Callout info>
+
+Before you use this client, set up a storage backend and grant the permissions that multipart uploads need, which Amplify Gen 2's default access rules don't grant. See [Set up storage for the Amazon S3 client](/[platform]/build-a-backend/storage/s3-client/).
+
+</Callout>
+
+## Get started
+
+### Install the client
+
+The client supports iOS 15, macOS 12, tvOS 15, watchOS 9 and visionOS 1, or later. Add the [Amplify Library for Swift](https://github.com/aws-amplify/amplify-swift) package with Swift Package Manager, and link the `AmplifyS3Client` product. The samples on this page sign requests with AWS credentials from Amazon Cognito, through an [`AmplifyCognitoClient`](https://github.com/aws-amplify/amplify-swift/tree/main/AmplifyClients/AmplifyCognitoClient) session, so they link `AmplifyCognitoClient` too. Link `AmplifyFoundation` if you name the `AWSCredentialsProvider` protocol yourself, or add a log sink.
+
+Pin the release exactly, since any release may change or remove this API. One version applies to the whole package, so the pin also sets the version of the Storage plugin and the other Amplify libraries your app uses. Replace `<version>` with the release you install:
+
+```swift title="Package.swift"
+dependencies: [
+    .package(url: "https://github.com/aws-amplify/amplify-swift", exact: "<version>")
+],
+targets: [
+    .target(
+        name: "MyApp",
+        dependencies: [
+            .product(name: "AmplifyS3Client", package: "amplify-swift"),
+            .product(name: "AmplifyCognitoClient", package: "amplify-swift")
+        ]
+    )
+]
+```
+
+In Xcode, go to **File > Add Package Dependencies** and enter the repository URL (`https://github.com/aws-amplify/amplify-swift`). For **Dependency Rule**, choose **Exact Version** and enter the release's version. Then add the `AmplifyS3Client` and `AmplifyCognitoClient` products to your app target.
+
+### Create a client
+
+```swift
+@_spi(AmplifyExperimental) import AmplifyCognitoClient
+@_spi(AmplifyExperimental) import AmplifyS3Client
+
+struct NoIdentityID: Error {}
+
+// The Cognito session whose AWS credentials sign the requests.
+let cognito = try AmplifyCognitoClient(configuration: try AmplifyCognitoClientConfiguration())
+
+// AmplifyS3ClientConfiguration() reads the storage section of amplify_outputs.json in the main bundle.
+let storage = try AmplifyS3Client(
+    credentialsProvider: cognito.credentialsProvider,
+    clientConfiguration: try AmplifyS3ClientConfiguration(),
+    options: .init(identityIDProvider: {
+        guard let identityID = try await cognito.fetchAuthSession().identityId else {
+            throw NoIdentityID()
+        }
+        return identityID
+    })
+)
+```
+
+Create the app's clients at every launch, background relaunches included: in `application(_:didFinishLaunchingWithOptions:)`, in `applicationDidFinishLaunching()` on watchOS, or in the app's `init`. Keep them while the app uses them, since the transfers of an earlier launch wait for an open client of their bucket to sign their requests.
+
+Sign the user in with the Cognito client before the first call: paths that `allow.entity('identity')` rules cover, such as `media/<identity-id>/`, need a signed-in user. See [Sign-in](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyCognitoClient/README.md#sign-in) in the Cognito client's README.
+
+<Callout warning>
+
+If your app signs users in with `Amplify.Auth` (`AWSCognitoAuthPlugin`), don't also create an `AmplifyCognitoClient` over its default session, as the sample above does. The two share one saved login but keep separate tokens in memory, so a sign-in or sign-out through one can leave the other with the previous user's tokens. Move sign-in to `AmplifyCognitoClient`, or give the S3 client a credentials provider and an identity ID provider of your own. See [Side by side is not supported](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyCognitoClient/README.md#side-by-side-is-not-supported).
+
+</Callout>
+
+`AmplifyS3ClientConfiguration()` reads the `storage` section of a Gen 2 `amplify_outputs.json`. For another file, pass its name without `.json`, such as `AmplifyS3ClientConfiguration(from: "amplify_outputs.staging")`. To configure the client without a file, build the configuration in code:
+
+```swift
+let configuration = AmplifyS3ClientConfiguration(
+    region: "us-east-1",
+    bucket: "my-app-media",
+    buckets: ["archive": S3BucketInfo(bucketName: "my-app-archive", region: "eu-west-1")]
+)
+```
+
+The client calls the credentials provider from several tasks at once, so **a credentials provider of your own must be safe to call concurrently**. See [The credentials provider](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#the-credentials-provider) in the `AmplifyS3Client` README.
+
+### Set client options
+
+Pass `AmplifyS3ClientOptions` as `options` to tune the client. Every option has a default:
+
+| Option | Default | Description |
+|---|---|---|
+| `identityIDProvider` | `nil` | Returns the identity ID that `S3Path.fromIdentityID` paths are built with. |
+| `defaultURLExpiration` | `900` | How long a `getURL` URL is valid, in seconds, when its options set no expiry. |
+| `useAccelerateEndpoint` | `false` | Whether the transfers and `getURL` use Amazon S3 Transfer Acceleration. A call's options can override it. |
+| `multipartUploadThreshold` | 5 MiB | Uploads larger than this many bytes are multipart uploads. |
+| `multipartUploadPartSize` | 5 MiB | The part size in bytes, from 5 MiB to 5 GiB. |
+| `progressStallTimeout` | `.disabled` | Fails an upload that sends no bytes for this long, such as `.seconds(120)`. It also counts while `URLSession` holds a request back, so for many uploads at once, use a long timeout, or leave it off. |
+| `configureClient` | `nil` | Customizes the configuration of the AWS SDK for Swift `S3Client`. See [Use the escape hatch](#use-the-escape-hatch). |
+
+See [Options](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#options) in the README for the size and stall-timeout ranges.
+
+## Choose paths and buckets
+
+An `S3Path` names an object's key, which can't be empty or start with `/`:
+
+- `.fromIdentityID { identityID in "media/\(identityID)/photo.jpg" }` builds the key from the identity ID that `identityIDProvider` returns. Use it for paths that Gen 2 access rules scope with `{entity_id}`.
+- `.fromString("public/photo.jpg")` uses the key as given.
+
+The samples on this page use paths under `media/<identity-id>/`, which the [backend page's sample access rule](/[platform]/build-a-backend/storage/s3-client/#grant-the-multipart-upload-permissions), `media/{entity_id}/*`, grants each signed-in user. If your access rules grant other paths, change the samples' paths to match. With a `public/*` rule, for example, use `.fromString("public/photo.jpg")`.
+
+A call uses the configuration's default bucket unless its options name another: `.fromOutputs(name:)` for a bucket in the configuration's `buckets`, or `.fromBucketInfo(_:)` for any other bucket:
+
+```swift
+let report = try await storage.getProperties(
+    path: .fromIdentityID { identityID in "media/\(identityID)/report.pdf" },
+    options: .init(bucket: .fromOutputs(name: "archive"))
+)
+
+let archive = S3BucketInfo(bucketName: "my-app-archive", region: "eu-west-1")
+let sameReport = try await storage.getProperties(
+    path: .fromIdentityID { identityID in "media/\(identityID)/report.pdf" },
+    options: .init(bucket: .fromBucketInfo(archive))
+)
+```
+
+Name a bucket by its name. The client refuses an ARN with `S3Error.validation`, so for an access point, use its alias.
+
+## Upload files
+
+```swift
+let photo = URL(fileURLWithPath: "/path/to/photo.jpg")
+let upload = storage.uploadFile(
+    path: .fromIdentityID { identityID in "media/\(identityID)/photo.jpg" },
+    local: photo,
+    options: .init(contentType: "image/jpeg")
+)
+for await progress in upload.progress {
+    print(progress.state, progress.fractionCompleted ?? 0)
+}
+let uploaded = try await upload.value
+print(uploaded.item.path, uploaded.item.eTag ?? "")
+```
+
+`uploadFile` sends a file larger than `multipartUploadThreshold`, or one with server-side encryption, as a multipart upload, and any other file with one PUT. `URLSession` reads the file again for each attempt, so the file must stay where it is, unchanged and readable, until the upload ends.
+
+`uploadData` writes the data to a file of the client's, then uploads that file as `uploadFile` does, so the upload also persists across app launches:
+
+```swift
+let upload = storage.uploadData(
+    path: .fromIdentityID { identityID in "media/\(identityID)/notes.txt" },
+    data: Data("Hello, Amazon S3".utf8),
+    options: .init(contentType: "text/plain")
+)
+let uploaded = try await upload.value
+```
+
+Both take the same options:
+
+| Option | Description |
+|---|---|
+| `metadata` | User metadata, without the `x-amz-meta-` prefix. ASCII is the portable choice. |
+| `bucket` | The bucket, when it isn't the configuration's default. |
+| `contentType` | The object's content type. `nil` sends `application/octet-stream`. |
+| `useAccelerateEndpoint` | Overrides the client's option. |
+| `serverSideEncryption` | `.aes256`, `.awsKMS` or `.awsKMS(keyID:)`. `nil` uses the bucket's default encryption. |
+| `progressStallTimeout` | Overrides the client's option, and `.disabled` turns it off. An upload of an earlier launch takes the client's. |
+
+```swift
+let file = URL(fileURLWithPath: "/path/to/report.pdf")
+let upload = storage.uploadFile(
+    path: .fromIdentityID { identityID in "media/\(identityID)/report.pdf" },
+    local: file,
+    options: .init(
+        metadata: ["project": "atlas"],
+        contentType: "application/pdf",
+        serverSideEncryption: .awsKMS(keyID: "<kms-key-id>"),
+        progressStallTimeout: .seconds(120)
+    )
+)
+```
+
+With a customer managed key in AWS Key Management Service (AWS KMS), the credentials also need `kms:GenerateDataKey` and `kms:Decrypt` on the key.
+
+## Download files
+
+```swift
+let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+let download = storage.downloadFile(
+    path: .fromIdentityID { identityID in "media/\(identityID)/report.pdf" },
+    local: documents.appendingPathComponent("report.pdf")
+)
+let downloaded = try await download.value
+print(downloaded.localURL)
+```
+
+`downloadFile` writes the object to `local` once every byte has arrived, and replaces a file there in one step. The directory of `local` must exist by then.
+
+`downloadData` returns the bytes in memory:
+
+```swift
+let download = storage.downloadData(
+    path: .fromIdentityID { identityID in "media/\(identityID)/notes.txt" }
+)
+let downloaded = try await download.value
+print(String(decoding: downloaded.data, as: UTF8.self))
+```
+
+A `downloadData` transfer isn't saved, so it doesn't persist across app launches. For a large object, use `downloadFile`. A `downloadData` transfer is cancelled once nothing holds its operation or one of its progress streams. But before iOS 15.4, tvOS 15.4 and macOS 12.3, a progress stream that is dropped, or broken out of, keeps the transfer running to the end. So call `cancel()` before you release the operation.
+
+To download part of an object, set `bytesRange` to an `S3ByteRange`:
+
+```swift
+// The first KiB: bytes 0 to 1,023, both included. .from(1_024) is the rest of the object.
+let head = try await storage.downloadData(
+    path: .fromIdentityID { identityID in "media/\(identityID)/video.mp4" },
+    options: .init(bytesRange: .closed(0 ... 1_023))
+).value
+print(head.data.count)
+```
+
+A range that starts past the object's last byte, as any range of an empty object does, fails with `S3Error.service`.
+
+## Control transfers
+
+`uploadFile`, `uploadData`, `downloadFile` and `downloadData` return an `S3Operation` at once, and never throw: every error, a validation error included, comes through the operation's `value`.
+
+- `value` is the result, which any number of tasks can await. If you cancel a task that awaits `value`, only that task throws `CancellationError`: the transfer continues.
+- `progress` is a new `AsyncStream` of `S3TransferProgress` on each access, starting with the latest snapshot.
+- `state` is the latest `S3TransferState`, and `transferID` identifies the transfer across launches.
+
+`pause()`, `resume()` and `cancel()` return at once, and apply in call order:
+
+```swift
+let download = storage.downloadFile(
+    path: .fromIdentityID { identityID in "media/\(identityID)/video.mp4" },
+    local: documents.appendingPathComponent("video.mp4")
+)
+
+download.pause()
+download.resume()
+
+// value then throws S3Error.cancelled, unless the transfer finishes first.
+download.cancel()
+```
+
+On `resume()`, a paused download continues from what it has, when it can. A paused upload sends its file again from the first byte, but a multipart upload keeps the parts that S3 has. The client retries a failed attempt when S3 or the network may let the next one succeed. See [Uploads and downloads](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#uploads-and-downloads) in the README for the details.
+
+## Resume transfers at launch
+
+`uploadFile`, `uploadData` and `downloadFile` save each transfer in a transfer store for its bucket. On iOS, tvOS and watchOS, they run in the bucket's background `URLSession`. The system runs that session while the app is suspended, and after the system ends the app. On macOS and visionOS, they stop with the app, and the next launch starts them again. If the user force-quits the app from the app switcher, iOS cancels the session's tasks and doesn't relaunch the app for them. The transfers then start again at the next launch.
+
+**Call `listTransfers(options:)` at launch for each bucket the app transfers in.** An earlier launch's transfers continue only once this launch calls `listTransfers`, starts a transfer, or handles background events for their bucket.
+
+```swift
+// At launch, once for each bucket the app transfers in.
+for transfer in try await storage.listTransfers() {
+    switch transfer.kind {
+    case .upload(let operation):
+        Task {
+            do {
+                // A finished upload's value is there at once.
+                let result = try await operation.value
+                print("Uploaded", result.item.path)
+            } catch {
+                print("An upload failed:", error)
+            }
+        }
+    case .download(let operation):
+        Task {
+            do {
+                let result = try await operation.value
+                print("Downloaded to", result.localURL)
+            } catch {
+                print("A download failed:", error)
+            }
+        }
+    }
+}
+```
+
+For another bucket, pass it in the options, such as `listTransfers(options: .init(bucket: .fromOutputs(name: "archive")))`. A call returns, oldest first:
+
+- Every `uploadFile`, `uploadData` and `downloadFile` transfer of the bucket that hasn't finished, from any client and any launch. A transfer whose operation the app holds comes back as that same instance.
+- **A finished transfer whose result didn't reach the app is listed by one call only**, as when it ended while the app wasn't running. Its `value` is there at once, and its record is then removed, so handle or keep what each call returns.
+
+A transfer of an earlier launch continues with its task, or starts its attempt again, unless it was paused. Its new requests wait for an open client of its bucket to sign them, so [create the app's clients at launch](#create-a-client). An upload whose file is missing or has changed fails with `S3Error.localFile`, paused or not. But a multipart upload that S3 already has every part of still completes, and the client doesn't read its file again. One that S3 no longer has completes if the bucket has the object that the upload made, and otherwise fails with `S3Error.notFound`.
+
+Before the device's first unlock after a restart, the store can't be read, and a call lists only this launch's transfers. See the README's [Transfers across launches](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#transfers-across-launches) for the rest, and its [Files the client keeps](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#files-the-client-keeps) for what the store holds, such as a paused download's presigned URL.
+
+## Handle background events
+
+On iOS, tvOS and watchOS, the system launches or wakes the app in the background when a background session's tasks finish or need the app. Pass an `AmplifyS3Client` session's identifier to `AmplifyS3Client.handleBackgroundEvents(identifier:)`, then call the completion handler. Hand any other identifier, with its completion handler, to its owner:
+
+```swift
+import UIKit
+@_spi(AmplifyExperimental) import AmplifyS3Client
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard AmplifyS3Client.isBackgroundSessionIdentifier(identifier) else {
+            // Another session's: hand it, and the completion handler, to its owner.
+            return
+        }
+        Task {
+            await AmplifyS3Client.handleBackgroundEvents(identifier: identifier)
+            completionHandler()
+        }
+    }
+}
+```
+
+The task inherits the app delegate's main actor, so the completion handler runs on the main thread, as UIKit requires. A SwiftUI app adds the delegate with `@UIApplicationDelegateAdaptor(AppDelegate.self)`.
+
+On watchOS, pass the `sessionIdentifier` of each `WKURLSessionRefreshBackgroundTask` that `isBackgroundSessionIdentifier(_:)` accepts, then mark that task completed:
+
+```swift
+import WatchKit
+@_spi(AmplifyExperimental) import AmplifyS3Client
+
+final class AppDelegate: NSObject, WKApplicationDelegate {
+    func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
+        for task in backgroundTasks {
+            guard let urlTask = task as? WKURLSessionRefreshBackgroundTask else {
+                // The app's other background tasks.
+                task.setTaskCompletedWithSnapshot(false)
+                continue
+            }
+            guard AmplifyS3Client.isBackgroundSessionIdentifier(urlTask.sessionIdentifier) else {
+                // Another session's: hand the task to its owner, which completes it.
+                continue
+            }
+            let work = Task {
+                await AmplifyS3Client.handleBackgroundEvents(identifier: urlTask.sessionIdentifier)
+                urlTask.setTaskCompletedWithSnapshot(false)
+            }
+            // Called shortly before the background task's time runs out: end the wait, so it completes in time.
+            urlTask.expirationHandler = { work.cancel() }
+        }
+    }
+}
+```
+
+A SwiftUI watch app adds the delegate with `@WKApplicationDelegateAdaptor(AppDelegate.self)`.
+
+The call needs no client. But a transfer that needs credentials, as a multipart upload does for its next part, waits for an open client of its bucket. The call doesn't wait for that client. So [create the app's clients at launch](#create-a-client), and for a bucket the app reaches only through `S3Bucket.fromBucketInfo`, also call `listTransfers(options:)` for it at launch.
+
+The call returns once the session's events, and the work they started, are handled. It stops waiting after 20 seconds, or when its task is cancelled. The watchOS sample cancels the task from `expirationHandler`, before the background task's time runs out.
+
+It returns an `S3BackgroundEventsResult`. For `.handled` and `.deferred`, call the completion handler, or complete the background task. An `.unrecognized` identifier isn't the client's, so its events and its completion handler, or its task, go to their owner. Route identifiers with `isBackgroundSessionIdentifier(_:)` first, as the samples do, so that only the client's identifiers reach the call. The enum may gain cases in a minor release, so a `switch` over it needs `@unknown default`. See [Background events](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#background-events-ios-tvos-and-watchos) in the README for when each result comes back, and for `bucketInfo(forBackgroundSessionIdentifier:)`.
+
+## Work with objects
+
+### Get a presigned URL
+
+```swift
+// Anyone who has the URL can download the object for an hour,
+// or until the credentials that signed it expire, if that is sooner.
+let result = try await storage.getURL(
+    path: .fromIdentityID { identityID in "media/\(identityID)/photo.jpg" },
+    options: .init(expires: 3_600)
+)
+print(result.url, result.expiresAt)
+```
+
+By default, `getURL` signs the URL on the device and sends nothing to S3, so it returns a URL whether or not the object exists. To check first for a GET URL, set `validateObjectExistence`. For an upload URL, pass `method: .put`. S3 refuses a URL that is valid for more than 7 days.
+
+### Get an object's properties
+
+```swift
+let item = try await storage.getProperties(
+    path: .fromIdentityID { identityID in "media/\(identityID)/photo.jpg" }
+)
+print(item.size ?? 0, item.contentType ?? "", item.metadata, item.versionID ?? "")
+```
+
+`getProperties` returns the object's size, last-modified date, ETag, content type, metadata and version ID.
+
+### List objects
+
+```swift
+let photos = S3Path.fromIdentityID { identityID in "media/\(identityID)/photos/" }
+var nextToken: String?
+repeat {
+    let page = try await storage.list(path: photos, options: .init(pageSize: 100, nextToken: nextToken))
+    for item in page.items {
+        print(item.path, item.size ?? 0)
+    }
+    nextToken = page.nextToken
+} while nextToken != nil
+
+// Or every page at once, held in memory.
+let everything = try await storage.listAll(path: photos)
+```
+
+The path is a key prefix, used as given. A path that ends in `photos/` lists what is under that folder, and one that ends in `photos` also lists `photos2/a.jpg`. A list has no content type, metadata or version ID. To list only the objects directly under the path, pass `subpathStrategy: .exclude`, which puts the nested prefixes in `excludedSubpaths`. To list a whole bucket, use the [escape hatch](#use-the-escape-hatch), since the client refuses an empty prefix.
+
+### Remove objects
+
+```swift
+try await storage.remove(path: .fromIdentityID { identityID in "media/\(identityID)/photo.jpg" })
+```
+
+`remove` succeeds for a key that doesn't exist. `removeMany` removes objects in batches of up to 1,000 keys, and returns what S3 reported for each key:
+
+```swift
+var paths: [S3Path] = [
+    .fromIdentityID { identityID in "media/\(identityID)/a.jpg" },
+    .fromIdentityID { identityID in "media/\(identityID)/b.jpg" }
+]
+while !paths.isEmpty {
+    let result = try await storage.removeMany(paths: paths)
+    for failure in result.failures {
+        print("Not removed:", failure.path, failure.code ?? "")
+    }
+    // A call that stopped early lists the keys S3 didn't answer for. It's safe to remove a key again.
+    paths = result.unsentPaths.map { S3Path.fromString($0) }
+}
+```
+
+If a cancel or a failed batch stops the call after S3 has answered its first batch, the call returns the keys that S3 didn't answer for in `unsentPaths`. If the first batch fails, the call throws. So the sample's loop ends: each round sends fewer keys than the last, and a lasting failure throws. `removeMany` refuses a key with a character that XML 1.0 can't carry, such as U+0001: remove that object with `remove(path:)`.
+
+### Copy objects
+
+```swift
+try await storage.copy(
+    source: .fromIdentityID { identityID in "media/\(identityID)/a.jpg" },
+    destination: .fromIdentityID { identityID in "media/\(identityID)/copy-of-a.jpg" }
+)
+```
+
+`copy` asks S3 to copy an object of up to 5 GB, so no data passes through the device. The copy keeps the source's content type and metadata. To copy between buckets, set `sourceBucket` and `destinationBucket` in the options.
+
+## Close the client at sign-out
+
+After `close()`, the client starts nothing new: its APIs fail with `S3Error.configuration`. A call in flight runs to its end, and the client's transfers continue with its credentials provider until they end.
+
+Some transfers wait for the bucket's next client: a paused transfer whose operation the app no longer holds, and a finished one whose result nothing took. That client lists them, and can resume the paused one. So when a user signs out, cancel the user's transfers before you close the client:
+
+```swift
+struct SignOutFailed: Error {
+    let result: AmplifyCognitoClientSignOutResult
+}
+
+func signOut(storage: AmplifyS3Client, cognito: AmplifyCognitoClient, buckets: [S3Bucket?]) async throws {
+    // A task of its own, so that a cancelled caller can't stop the sign-out halfway.
+    try await Task {
+        var transfers: [S3Transfer] = []
+        // nil is the client's default bucket.
+        for bucket in buckets {
+            transfers += try await storage.listTransfers(options: .init(bucket: bucket))
+        }
+        for transfer in transfers {
+            switch transfer.kind {
+            case .upload(let operation): operation.cancel()
+            case .download(let operation): operation.cancel()
+            }
+        }
+        // Awaited together, so that the sign-out waits for the slowest, not for their sum.
+        await withTaskGroup(of: Void.self) { group in
+            for transfer in transfers {
+                group.addTask {
+                    switch transfer.kind {
+                    case .upload(let operation): _ = try? await operation.value
+                    case .download(let operation): _ = try? await operation.value
+                    }
+                }
+            }
+        }
+        await storage.close()
+        let result = await cognito.signOut()
+        guard result.signedOutLocally else {
+            throw SignOutFailed(result: result)
+        }
+    }.value
+}
+```
+
+If a `listTransfers` call throws, the function throws before it cancels anything, closes the client or signs the user out. When the sample awaits each `value`, the result reaches its operation, so the next user's `listTransfers` doesn't list the transfer.
+
+Cancel the operations the app holds too: `listTransfers` doesn't list a transfer whose object key isn't known yet, as when it has just started, or any `downloadData` transfer.
+
+The sample cancels every transfer that `listTransfers` returns, which includes every client's transfers in the bucket. That's right when only one user's clients use the buckets. With several users' clients on one bucket, cancel only the user's transfers, picked by `path`, such as those under `media/<identity-id>/`. Hand the other transfers to the code that handles them at launch, since a finished one is listed by one call only.
+
+If a cancelled multipart upload's abort fails, the client sends it again later, and the bucket's [lifecycle rule](/[platform]/build-a-backend/storage/s3-client/#add-a-lifecycle-rule-for-incomplete-multipart-uploads) removes what is left. See [Signing a user out](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#signing-a-user-out) in the README for the details.
+
+A closed client can't be reopened. When the next user signs in, create a new `AmplifyS3Client`, and call `listTransfers(options:)` with it for each bucket.
+
+## Handle errors
+
+Every error the client throws is an `S3Error`, except `CancellationError` when the calling task is cancelled. `S3Error` is an `AmplifyError`, with an `errorDescription`, a `recoverySuggestion` and an `underlyingError`.
+
+| Case | When |
+|---|---|
+| `.accessDenied` | S3 refused the request, as with HTTP 401 or 403, or a code such as `ExpiredToken`. |
+| `.credentials` | The credentials provider or the identity ID provider failed. |
+| `.notFound` | HTTP 404: no such key, bucket or multipart upload. |
+| `.service` | Any other S3 or HTTP error, such as a server error or a 403 for an archived object. |
+| `.validation` | An invalid input, such as an option, a path, a bucket or a byte range. |
+| `.localFile` | A local file is missing, or can't be read or written, or an upload's source changed. |
+| `.transfer` | A transfer stalled, a transfer of an earlier launch couldn't continue, or the transfer store failed. |
+| `.cancelled` | `S3Operation.cancel()` stopped the transfer. |
+| `.configuration` | An invalid setup, such as an `amplify_outputs` file that can't be loaded, or a `fromIdentityID` path without an identity ID provider. Calls to a closed client, and transfers in an app extension, also fail this way. |
+| `.unknown` | Any other failure, such as a network failure on the last attempt. |
+
+`statusCode` and `s3ErrorCode` give S3's HTTP status and error code, such as `NoSuchKey`, for `.accessDenied`, `.notFound` and `.service`. A description never includes S3's message, which can hold the key or the identity ID. See [Errors](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#errors) in the README for each case's details. `S3Error` may gain cases in a minor release, so include a `default` or `@unknown default` case when you switch over it:
+
+```swift
+do {
+    let item = try await storage.getProperties(
+        path: .fromIdentityID { identityID in "media/\(identityID)/photo.jpg" }
+    )
+    print(item.size ?? 0)
+} catch let error as S3Error {
+    switch error {
+    case .notFound:
+        print("No such object")
+    case .accessDenied:
+        print("Access denied:", error.s3ErrorCode ?? "")
+    default:
+        print(error.errorDescription, error.recoverySuggestion)
+    }
+} catch {
+    // CancellationError: the calling task was cancelled.
+}
+```
+
+## Use the escape hatch
+
+`s3Client` is the AWS SDK for Swift `S3Client` for the configuration's region, which signs with the client's credentials provider. Use it for what the client doesn't wrap, for example to list a whole bucket. That needs `s3:ListBucket` on the whole bucket, which the backend page's sample access rules don't grant.
+
+```swift
+import AWSS3
+
+let output = try await storage.s3Client.listObjectsV2(input: ListObjectsV2Input(bucket: "my-app-media"))
+```
+
+`ListObjectsV2Input` needs `import AWSS3`, from the [AWS SDK for Swift](https://github.com/awslabs/aws-sdk-swift). `s3Client` still works after `close()`.
+
+To customize the SDK client's configuration, such as its retries and timeouts, pass a `configureClient` closure in the options, as the README's [Escape hatch and logging](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#escape-hatch-and-logging) describes.
+
+## Turn on logging
+
+The client logs through AmplifyFoundation's logging, under the category `AmplifyS3Client`. No log line holds an object key, a local path, an identity ID or S3's message. Most lines are `debug`, and warnings mark what the app may want to know about, such as a transfer store that can't be read. Add a sink to see them:
+
+```swift
+import AmplifyFoundation
+
+AmplifyLogging.addSink(AmplifyOSLogSink(logLevel: .debug))
+```
+
+## Known limitations
+
+- **Transfers in app extensions** are refused with `S3Error.configuration`, and so is `listTransfers`. The other APIs work, and a watch app's WatchKit extension doesn't count as an app extension.
+- **A transfer of an earlier launch** signs its requests with the credentials of an open client of its bucket, which can be another user's client. So [cancel a user's transfers at sign-out](#close-the-client-at-sign-out).
+- **A launch before the device's first unlock after a restart** can't read the transfer store, so it resumes no transfer of an earlier launch.
+- **A file reached through a security-scoped URL**, as from a document picker, is saved by path only. After a relaunch, its transfer continues only if the app can reach the file again.
+- **A Mac app opened twice**: only one process holds a bucket's store. The other process keeps its transfers in memory only, so they're lost when that process quits.
+- **On 32-bit watchOS** (arm64_32), an object of 2 GiB or more has a `size` of 0 from `getProperties`, and `nil` from `list` and `listAll`.
+- **Background relaunch isn't checked on an iPhone or Apple Watch yet.** To check your app's wiring, follow the README's [Testing background transfers on a device](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#testing-background-transfers-on-a-device).
+- **The client isn't checked on an Apple TV device yet.** tvOS may not let an app write to Application Support, where the client keeps its files. In that case, transfers don't persist across app launches, and transfers that stage a file, such as downloads, fail with `S3Error.localFile`.
+
+See [Known limitations](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#known-limitations) in the README for more, such as how an app can wait for the device's first unlock.
+
+## Learn more and send feedback
+
+The [`AmplifyS3Client` README](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md) describes each API in more depth.
+
+To report a problem or send feedback, open an issue on [aws-amplify/amplify-swift](https://github.com/aws-amplify/amplify-swift/issues) with `AmplifyS3Client` in the title, and include what the README's [Feedback](https://github.com/aws-amplify/amplify-swift/blob/main/AmplifyClients/AmplifyS3Client/README.md#feedback) section lists. Don't include credentials, presigned URLs, identity IDs, or object keys and file paths that name a user.

@@ -343,6 +343,10 @@ export const directory = {
                   section: 'backend'
                 },
                 {
+                  path: 'src/pages/[platform]/build-a-backend/storage/s3-client/index.mdx',
+                  section: 'backend'
+                },
+                {
                   path: 'src/pages/[platform]/build-a-backend/storage/lambda-triggers/index.mdx',
                   section: 'backend'
                 },
@@ -781,6 +785,9 @@ export const directory = {
             {
               path: 'src/pages/[platform]/frontend/storage/index.mdx',
               children: [
+                {
+                  path: 'src/pages/[platform]/frontend/storage/s3-client/index.mdx'
+                },
                 {
                   path: 'src/pages/[platform]/frontend/storage/upload-files/index.mdx'
                 },
