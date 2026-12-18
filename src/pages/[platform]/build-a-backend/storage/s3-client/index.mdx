@@ -1,0 +1,174 @@
+import { getCustomStaticPath } from '@/utils/getCustomStaticPath';
+
+export const meta = {
+  title: 'Set up storage for the Amazon S3 client',
+  description: 'Grant the multipart upload permissions and add the lifecycle rule that the Swift Amazon S3 client needs on an Amplify Gen 2 storage bucket.',
+  platforms: ['swift']
+};
+
+export const getStaticPaths = async () => {
+  return getCustomStaticPath(meta.platforms);
+};
+
+export function getStaticProps(context) {
+  return {
+    props: {
+      platform: context.params.platform,
+      meta
+    }
+  };
+}
+
+The [Amazon S3 client](/[platform]/frontend/storage/s3-client/), `AmplifyS3Client`, is an experimental standalone Swift client for Amazon Simple Storage Service (Amazon S3). It uses the bucket that `defineStorage` creates, and reads the bucket's name and region from the `storage` section of `amplify_outputs.json`. First set up the bucket and its access rules, as [Set up Storage](/[platform]/build-a-backend/storage/set-up-storage/) and [Customize authorization rules](/[platform]/build-a-backend/storage/authorization/) describe. Then use the AWS Cloud Development Kit (AWS CDK) to add the permissions and the lifecycle rule on this page.
+
+## Grant the multipart upload permissions
+
+Amplify Gen 2's storage access rules grant `s3:GetObject`, `s3:ListBucket`, `s3:PutObject` and `s3:DeleteObject`, and nothing else. The client sends every upload larger than its `multipartUploadThreshold`, 5 MiB by default, and every upload whose options set `serverSideEncryption`, such as `.awsKMS(keyID:)`, as a multipart upload, which needs two more actions. According to the Amazon S3 documentation, the principal that started a multipart upload can abort it and list its parts by default. Another principal can't, as when a later launch sends the request with another client's credentials, and neither can a request through an Amazon VPC endpoint whose policy doesn't allow it. Where S3 refuses:
+
+- **`s3:AbortMultipartUpload`.** Without it, the parts of a cancelled or failed multipart upload stay in the bucket, where they are stored and billed, until a lifecycle rule removes them, and the client doesn't try again. An abort that fails for another reason is sent again each time the bucket's transfer store is read, as at a later launch, until 7 days after the upload's record was last saved. An upload the store couldn't save gets no second abort.
+- **`s3:ListMultipartUploadParts`.** Without it, the client can't check an earlier launch's multipart upload against S3 after a relaunch, and relies on the parts it saved.
+
+When S3 answers that it no longer has an upload, the client sends a `HeadObject` request to determine whether the upload made the object. S3 answers that way, for example, to a `CompleteMultipartUpload` request sent again after the first one completed the upload but its response was lost. The `HeadObject` request needs `s3:GetObject`. Without it, as on paths with `write` access alone, such an upload fails with `S3Error.notFound`, though its object exists. So grant `s3:GetObject` too on paths that the app may write but not read, but only on a path that holds the user's identity ID, such as `media/{entity_id}/`, so that each user reads only their own objects. Never grant it on a path that users share, such as one where guests or every signed-in user may write: each of them could then read, and create presigned URLs for, the others' objects there. Leave it out there, and accept that such an upload can then fail with `S3Error.notFound`.
+
+For example, users who upload under `media/{entity_id}/`, as the [client page's samples](/[platform]/frontend/storage/s3-client/#choose-paths-and-buckets) do, have this access rule:
+
+```ts title="amplify/storage/resource.ts"
+import { defineStorage } from '@aws-amplify/backend';
+
+export const storage = defineStorage({
+  name: 'myProjectFiles',
+  access: (allow) => ({
+    'media/{entity_id}/*': [
+      allow.entity('identity').to(['read', 'write', 'delete'])
+    ]
+  })
+});
+```
+
+In `amplify/backend.ts`, grant the two actions on the same paths:
+
+```ts title="amplify/backend.ts"
+import { defineBackend } from '@aws-amplify/backend';
+import { Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { auth } from './auth/resource';
+import { storage } from './storage/resource';
+
+const backend = defineBackend({
+  auth,
+  storage
+});
+
+const { bucket } = backend.storage.resources;
+
+// Abort, and list the parts of, the signed-in user's own multipart uploads.
+const multipartUploadPolicy = new Policy(backend.storage.stack, 'MultipartUploadPolicy', {
+  statements: [
+    new PolicyStatement({
+      actions: ['s3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
+      // The IAM policy variable for the user's identity ID, which {entity_id} stands for.
+      resources: [bucket.bucketArn + '/media/${cognito-identity.amazonaws.com:sub}/*']
+    })
+  ]
+});
+
+backend.auth.resources.authenticatedUserIamRole.attachInlinePolicy(multipartUploadPolicy);
+```
+
+Keep the policy variable in single quotes, so that TypeScript doesn't read it as a template placeholder. AWS Identity and Access Management (IAM) resolves the variable when it evaluates the policy. Create the policy in the storage stack, as here, and attach it to the role. Don't add the statement to the role's own policy with `addToPrincipalPolicy`. That makes the auth and storage stacks depend on each other, and the deployment fails.
+
+For paths that guests upload to, create a policy in the same way, with those paths as its resources and an ID of its own, such as `'GuestMultipartUploadPolicy'`, and attach it to `backend.auth.resources.unauthenticatedUserIamRole`. Guests share their paths, so don't grant them `s3:GetObject` for the `HeadObject` check above.
+
+Users in a user group get the group's role instead of the authenticated role, so neither the access rule nor the policy above applies to them. For a group whose members upload, give the group an access rule of its own on the paths they upload to, as [Customize authorization rules](/[platform]/build-a-backend/storage/authorization/) describes. A group's rule on a path with `{entity_id}` covers every user's files there. Then attach a policy for those paths, with an ID of its own, to `backend.auth.resources.groups['<group-name>'].role`.
+
+## Add a lifecycle rule for incomplete multipart uploads
+
+Give the bucket an `AbortIncompleteMultipartUpload` lifecycle rule. It removes the parts of the multipart uploads that nothing completes or aborts, such as an upload whose abort failed or wasn't allowed. It also removes the parts of an upload whose app was deleted before the upload ended, and of uploads whose saved records the client loses or never reads again. The client loses them on tvOS, where it keeps them in Caches, which the system can purge between launches, and when it replaces a store that SQLite finds damaged. It never reads them again when the user whose `cacheIdentifier` they were saved under doesn't sign in on the device again.
+
+S3 counts the days from when the upload started, whether or not it's paused. Once the rule has removed a paused upload, the upload fails with `S3Error.notFound` when it resumes, or at the next launch's check, and must start again. So pick at least as many days as the app lets an upload stay paused.
+
+In `amplify/backend.ts`, after the policy, add the rule:
+
+```ts title="amplify/backend.ts"
+const { cfnBucket } = backend.storage.resources.cfnResources;
+
+// Replaces any lifecycle configuration set on the bucket before.
+cfnBucket.lifecycleConfiguration = {
+  rules: [
+    {
+      id: 'abort-incomplete-multipart-uploads',
+      status: 'Enabled',
+      abortIncompleteMultipartUpload: { daysAfterInitiation: 7 }
+    }
+  ]
+};
+```
+
+For a bucket that Amplify doesn't manage, see [Configuring a bucket lifecycle configuration to delete incomplete multipart uploads](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html) in the Amazon S3 User Guide.
+
+## Review the permissions each API needs
+
+| API | Actions |
+|---|---|
+| `uploadFile`, `uploadData` | `s3:PutObject`, which covers a multipart upload's `CreateMultipartUpload`, `UploadPart` and `CompleteMultipartUpload` requests. A multipart upload also needs `s3:AbortMultipartUpload` and `s3:ListMultipartUploadParts`, and `s3:GetObject` for the `HeadObject` request that checks an upload S3 no longer has, on the user's own path only, as [above](#grant-the-multipart-upload-permissions). |
+| `downloadFile`, `downloadData`, `getProperties` | `s3:GetObject`. Without `s3:ListBucket` too, S3 answers a request for a missing object with a 403, `S3Error.accessDenied`, rather than a 404. |
+| `getURL` | None to sign. The URL's request needs `s3:GetObject` for `.get` and `s3:PutObject` for `.put`, and `validateObjectExistence` needs `s3:GetObject`. |
+| `list`, `listAll` | `s3:ListBucket` on the bucket, for the prefix. |
+| `remove`, `removeMany` | `s3:DeleteObject`. |
+| `copy` | `s3:GetObject` on the source and `s3:PutObject` on the destination. For a tagged or annotated source, also `s3:GetObjectTagging` and `s3:GetObjectAnnotation` on it, and `s3:PutObjectTagging` and `s3:PutObjectAnnotation` on the copy, which Gen 2's access rules don't grant. |
+
+Gen 2's `get` access grants `s3:GetObject`, `list` grants `s3:ListBucket`, `read` grants both, `write` grants `s3:PutObject`, and `delete` grants `s3:DeleteObject`. With server-side encryption by AWS Key Management Service (AWS KMS) and a customer managed key, the credentials also need these permissions:
+
+- An upload: `kms:GenerateDataKey` and `kms:Decrypt` on the key.
+- A download: `kms:Decrypt` on the key.
+- A `getURL` URL's request, for the credentials that signed it: `kms:Decrypt` on the object's key for `.get`, and `kms:GenerateDataKey` on the bucket's default key for `.put`.
+- A copy: `kms:Decrypt` on an encrypted source's key, and `kms:GenerateDataKey` on the key the copy is encrypted with.
+
+If no Amplify backend manages the roles, grant these actions to the IAM roles whose credentials sign the client's requests. For example, for authenticated users who upload, download, list and remove files under `media/<identity-id>/`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": "arn:aws:s3:::<bucket-name>/media/${cognito-identity.amazonaws.com:sub}/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::<bucket-name>",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "media/${cognito-identity.amazonaws.com:sub}/",
+            "media/${cognito-identity.amazonaws.com:sub}/*"
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
+The client reaches a bucket that Amplify doesn't manage through a configuration built in code, through `S3Bucket.fromBucketInfo`, or, for a bucket added to `amplify_outputs.json` as [Use Amplify Storage with any S3 bucket](/[platform]/build-a-backend/storage/use-with-custom-s3/) describes, through `S3Bucket.fromOutputs(name:)`. Name the bucket by its name, or an access point by its alias. The client refuses an ARN with `S3Error.validation`.
+
+## Turn on Transfer Acceleration
+
+To use the client's `useAccelerateEndpoint` option, turn on Amazon S3 Transfer Acceleration for the bucket. In `amplify/backend.ts`, after the lifecycle rule, add this line:
+
+```ts title="amplify/backend.ts"
+cfnBucket.accelerateConfiguration = { accelerationStatus: 'Enabled' };
+```
+
+An accelerated request to a bucket without it fails with `S3Error.service`. To change the bucket in other ways, see [Extend S3 resources](/[platform]/build-a-backend/storage/extend-s3-resources/).
+
+## Next steps
+
+Use the [Amazon S3 client](/[platform]/frontend/storage/s3-client/) to upload, download and manage files from your app.

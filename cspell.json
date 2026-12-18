@@ -1455,6 +1455,7 @@
     "withAuthenticator",
     "withFederated",
     "withoauth",
+    "WKURL",
     "X-Amz-Date",
     "X-Amz-Security-Token",
     "X-Api-Key",
